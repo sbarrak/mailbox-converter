@@ -30,3 +30,5 @@ fixtures/private/
 *.so
 *.dylib
 *.whl
+
+/_example files/
