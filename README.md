@@ -9,7 +9,7 @@ The native app converts between different supported input and output formats usi
 | Format | Import | Export |
 |---|---|---|
 | Outlook PST (.pst) | Yes | Single PST or size-limited PST parts |
-| EML (.eml) | ZIP containing EML files, including nested folders | ZIP(s) or folder of EML files |
+| EML (.eml) | Individual EML files or ZIP containing EML files, including nested folders | ZIP(s) or folder of EML files |
 | MBOX (.mbox) | Yes | ZIP(s) or folder with MBOX files |
 | Outlook MSG (.msg) | Yes | ZIP(s) or folder of MSG files |
 | Outlook for Mac OLM (.olm) | Yes | — |
@@ -51,3 +51,10 @@ In the native Conversion tab, select or drop multiple archives of the same forma
 Size-limited outputs may be smaller than the selected maximum; the grouping prioritizes safe limits over optimal compression. The original 128 MiB per-message bound remains. Allow disk space for temporary copies, intermediate EML records, and final output. A failed conversion is not published as success.
 
 An experimental Windows x64 launcher and separate Python/Tk interface can be built locally; see [Windows build instructions](docs/WINDOWS_BUILD.md). Windows support is not yet a standalone installation or a validated release.
+
+
+## Detecting dropped mail
+
+Drop files or folders in the desktop Conversion view. The source selector updates after local inspection. ZIPs can contain multiple PST, OST, MBOX, MSG or OLM files of one type, EML trees or Maildir messages. Paths distinguish mailboxes inside a ZIP. Mixed recognized types, nested ZIPs and unknown archives are rejected. Unrecognized sidecar files are ignored. Separate mixed batches before converting.
+
+Detection is a format hint. PST and OST share a signature, so keep their original extensions. MSG also relies on its extension. Keep standard extensions inside ZIPs. Preview and the browser exporter retain their previous input rules.

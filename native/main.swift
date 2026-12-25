@@ -9,7 +9,7 @@ enum MailFormat: String, CaseIterable, Identifiable {
     var name: String { self == .zip ? "EML" : self == .maildir ? "Maildir" : rawValue.uppercased() }
     var sourceLabel: String {
         switch self {
-        case .zip: "EML (.zip only)"
+        case .zip: "EML (.eml or ZIP)"
         case .maildir: "Maildir (folder)"
         default: "\(name) (.\(rawValue))"
         }
@@ -36,13 +36,7 @@ enum MailFormat: String, CaseIterable, Identifiable {
         return nil
     }
 
-    var hint: String {
-        switch self {
-        case .zip: "Drop ZIP archives containing .eml messages"
-        case .maildir: "Drop Maildir folders"
-        default: "Drop .\(rawValue) archives"
-        }
-    }
+
 }
 
 final class Converter: ObservableObject {
@@ -75,17 +69,16 @@ final class Converter: ObservableObject {
     func setSource(_ format: MailFormat) {
         guard !busy, pending == nil, from != format else { return }
         from = format
-        sources = []
+        clear()
         if to == format || !to.writable { to = format == .pst ? .zip : .pst }
         if to == .pst && packaging == "folder" { packaging = "single" }
     }
 
     func choose() {
         let panel = NSOpenPanel()
-        panel.canChooseFiles = from != .maildir
-        panel.canChooseDirectories = from == .maildir || from == .mbox
-        panel.treatsFilePackagesAsDirectories = from == .mbox
-        if from != .maildir { panel.allowedContentTypes = [from.contentType] }
+        panel.treatsFilePackagesAsDirectories = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { select(panel.urls) }
     }
@@ -104,16 +97,37 @@ final class Converter: ObservableObject {
 
     func select(_ urls: [URL]) {
         guard !busy, pending == nil, !urls.isEmpty else { return }
-        guard let actual = MailFormat.identify(urls[0], folderFormat: from == .mbox ? .mbox : .maildir),
-              urls.allSatisfy({ MailFormat.identify($0, folderFormat: actual == .mbox ? .mbox : .maildir) == actual }) else {
-            fail("Select archives of a single supported format.")
-            return
+        clear()
+        busy = true
+        message = "Checking mailbox formats…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let access = urls.filter { $0.startAccessingSecurityScopedResource() }
+                defer { access.forEach { $0.stopAccessingSecurityScopedResource() } }
+                let stage = try ArchiveRuntime.staging("Detect")
+                defer { try? FileManager.default.removeItem(at: stage) }
+                let manifest = stage.appendingPathComponent("inputs.json")
+                try JSONEncoder().encode(urls.map { $0.path }).write(to: manifest)
+                guard let script = Bundle.main.url(forResource: "detect", withExtension: "py",
+                    subdirectory: "Mailbox Converter Backend") else {
+                    throw ExportError("The mailbox detector is missing.")
+                }
+                let data = try ArchiveRuntime.run(try ArchiveRuntime.python(),
+                    ["-I", "-B", script.path, manifest.path], in: stage)
+                let kind = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let actual = MailFormat(rawValue: kind) else {
+                    throw ExportError("Unrecognized mailbox format.")
+                }
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.setSource(actual)
+                    self.sources = Array(Set(urls)).sorted { $0.path < $1.path }
+                    self.message = "Detected " + actual.name + " · " + String(self.sources.count) + " selected"
+                }
+            } catch {
+                DispatchQueue.main.async { self.fail(error.localizedDescription) }
+            }
         }
-        setSource(actual)
-        sources = Array(Set(urls)).sorted { $0.path < $1.path }
-        isError = false
-        output = nil
-        message = "\(sources.count) archive(s) selected."
     }
 
     func clear() {
@@ -305,7 +319,7 @@ struct ConversionView: View {
                     .font(.system(size: 36))
                     .foregroundStyle(Color.accentColor)
                     .accessibilityHidden(true)
-                Text(model.busy ? "Working on your archives…" : model.sources.isEmpty ? model.from.hint : "\(model.sources.count) selected")
+                Text(model.busy ? "Working on your archives…" : model.sources.isEmpty ? "Drop mail files, folders or ZIPs" : "\(model.sources.count) selected")
                     .font(.headline)
                     .multilineTextAlignment(.center)
                 if model.busy {
@@ -337,7 +351,7 @@ struct ConversionView: View {
                         .padding(.horizontal, 12)
                     }
                     HStack(spacing: 8) {
-                        Button(model.from == .maildir ? "Choose Folders…" : "Choose Files…") { model.choose() }
+                        Button("Choose Files…") { model.choose() }
                         if !model.sources.isEmpty {
                             Button("Clear") { model.clear() }
                             Button("Convert…") { model.convert() }

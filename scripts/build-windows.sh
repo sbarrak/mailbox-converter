@@ -9,7 +9,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 x86_64-w64-mingw32-gcc -Wall -Wextra -Wno-unused-parameter -O2 -municode -mwindows \
   windows/launcher.c -lshell32 -o "$stage/Mailbox Converter.exe"
-cp windows/app.py "$stage/"
+cp windows/app.py windows/drop.py "$stage/"
 cp -R 'Mailbox Converter Backend' "$stage/"
 mkdir -p "$stage/native"
 cp -R native/vendor-source "$stage/native/"
