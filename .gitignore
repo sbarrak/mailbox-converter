@@ -22,3 +22,5 @@ dist/
 *.[zZ][iI][pP]
 exports/
 fixtures/private/
+
+.local-backup/

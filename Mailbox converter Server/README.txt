@@ -1,6 +1,6 @@
-PST to EML for macOS
+Mailbox Converter for macOS
 
-Double-click “Open PST to EML.command”. Your browser will open the converter. Keep the terminal window open while using it; press Control-C in that window to stop the app and remove its temporary files.
+Double-click “Open Mailbox Converter.command”. Your browser will open the converter. Keep the terminal window open while using it; press Control-C in that window to stop the app and remove its temporary files.
 
 Requires Python 3 and the libpst readpst utility. If readpst is missing and you use Homebrew, install it with: brew install libpst
 

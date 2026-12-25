@@ -18,7 +18,7 @@ def load(path):
     return module
 
 
-server = load(ROOT / 'PST-to-EML/server.py')
+server = load(ROOT / 'Mailbox converter Server/server.py')
 helper = load(ROOT / 'ZipToPST/convert.py')
 
 
@@ -39,6 +39,13 @@ class Conversion(unittest.TestCase):
         server.JOBS['test'] = {}
         self.job = server.JOBS['test']
         self.dest = self.home / 'Downloads/export eml'
+
+    def test_product_name_and_launcher_path(self):
+        html = (server.BASE / 'index.html').read_text()
+        self.assertIn('<title>Mailbox Converter</title>', html)
+        self.assertIn('Mailbox Converter</header>', html)
+        self.assertTrue((server.BASE / 'Open Mailbox Converter.command').is_file())
+        self.assertEqual(server.BASE.name, 'Mailbox converter Server')
 
     def test_existing_export(self):
         existing = self.dest / 'Mail'
