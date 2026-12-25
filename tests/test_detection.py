@@ -60,6 +60,18 @@ class Detection(unittest.TestCase):
         self.assertEqual(summary['messages'], 2)
         self.assertEqual({p.parent.parent.name for p in self.out.rglob('*.eml')}, {'Account A', 'Account B'})
 
+    def test_enclosing_apple_mail_folder(self):
+        root = self.root / 'Account'
+        for name in ('Inbox.mbox', 'Sent.mbox'):
+            package = root / name
+            package.mkdir(parents=True)
+            (package / 'mbox').write_bytes(BOX)
+            (package / 'table_of_contents').write_bytes(b'index')
+        self.assertEqual(detect(root), 'mbox')
+        summary = convert_batch([root], 'mbox', 'eml', self.out, packaging='folder')
+        self.assertEqual(summary['messages'], 2)
+        self.assertEqual({p.parent.name for p in self.out.rglob('*.eml')}, {'Inbox.mbox', 'Sent.mbox'})
+
     def test_mixed_unknown_and_unsafe(self):
         for entries in ({'a.eml': RAW, 'b.mbox': BOX}, {'nothing.txt': RAW},
                         {'../escape.eml': RAW}, {'bad.eml': b'garbage'},

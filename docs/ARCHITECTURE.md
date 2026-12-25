@@ -26,5 +26,7 @@ Windows has a separate Tk frontend and native MinGW launcher using this same bac
 
 The macOS Conversion and Mailbox Preview views share MailFormat.detect and run detect.py on selection and batch.py checks the disposable snapshot again. The detector checks signatures, paths and folder structure. For ZIPs it examines member names and samples a representative header where applicable. Full decoding happens during conversion. Wrapped mailbox files are streamed individually to generated private paths. Original member names become logical folders. No recursive ZIP unpacking is supported. A recognized OLM internal tree is passed directly to the OLM reader. Windows uses a native shell drop callback and the same detector.
 
+An enclosing folder can contain multiple Apple Mail .mbox packages. The batch reader snapshots the enclosing folder, discovers its mailbox files and retains their relative package paths. The macOS destination setting stores a local folder path and is checked before each conversion.
+
 
 Finder drops request the file URL representation first and fall back to URL objects. Preview indexes EML ZIP snapshots directly. Other detected formats, including zipped Apple Mail packages, use the batch folder exporter in private staging before indexing. Closing the preview releases its temporary files. Apple Mail table_of_contents and Finder metadata are excluded from the message inventory.

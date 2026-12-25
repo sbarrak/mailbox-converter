@@ -12,7 +12,7 @@ from zipfile import ZipFile, ZIP_DEFLATED, is_zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from formats import export_mail, messages_for, normalized, folder_name, raw_file, MAX_EML
-from detect import detect, members
+from detect import detect, members, folder_mailboxes
 
 MODES = {'pst', 'zip', 'mbox', 'msg', 'olm', 'ost', 'maildir'}
 TARGETS = {'pst', 'eml', 'mbox', 'msg', 'maildir'}
@@ -55,6 +55,17 @@ def read_source(path, mode, area, engine, stats):
 
 def container_records(path, mode, area, engine, stats):
     check_source(path, mode)
+    if path.is_dir() and mode == 'mbox' and not (path / 'mbox').is_file():
+        for item in folder_mailboxes(path):
+            relative = item.relative_to(path)
+            prefix = relative.parts[:-1] if item.name == 'mbox' else relative.parts
+            found = False
+            for folder, raw in read_source(item, mode, area, engine, stats):
+                found |= raw is not None
+                yield prefix + folder, raw
+            if not found:
+                raise ValueError('A mailbox contains no readable mail.')
+        return
     if path.is_dir() or not is_zipfile(path):
         yield from read_source(path, mode, area, engine, stats)
         return

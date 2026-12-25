@@ -89,6 +89,20 @@ def members(archive):
     return kind, entries
 
 
+def folder_mailboxes(path):
+    """Find mailbox files in an enclosing directory without following links."""
+    found = []
+    for base, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and not (Path(base) / d).is_symlink())
+        for name in sorted(files):
+            item = Path(base) / name
+            if item.is_symlink() or name.startswith('.'):
+                continue
+            if (name == 'mbox' and Path(base).suffix.lower() == '.mbox') or item.suffix.lower() == '.mbox':
+                found.append(item)
+    return found
+
+
 def detect(path):
     path = Path(path)
     state = path.lstat()
@@ -97,9 +111,15 @@ def detect(path):
     if path.is_dir():
         if (path / 'mbox').is_file() and not (path / 'mbox').is_symlink():
             return detect(path / 'mbox')
+        kinds = set()
+        boxes = folder_mailboxes(path)
+        for box in boxes:
+            kinds.add(detect(box))
         for _, dirs, _ in os.walk(path, followlinks=False):
             if {'cur', 'new', 'tmp'} <= set(dirs):
-                return 'maildir'
+                kinds.add('maildir')
+        if kinds:
+            return one(kinds)
         raise ValueError('Folder contains no recognized Maildir or MBOX package.')
     if not stat.S_ISREG(state.st_mode):
         raise ValueError('Select regular mail files.')

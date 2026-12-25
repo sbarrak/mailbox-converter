@@ -44,6 +44,8 @@ The recovered Swift source is in `native/`. Shared Python and JavaScript convers
 
 In the native Conversion tab, select or drop multiple archives of the same format, choose the target, and select **Convert**. Each source receives a distinct top-level folder when combining archives (duplicate names are numbered). Original files are read-only.
 
+The destination folder is shown below the drop area. It defaults to Downloads and is remembered between sessions. Select **Change…** to choose another folder. Dropping an input only detects and selects it. Select **Convert** to start.
+
 - **Single ZIP/PST:** one archive containing all converted messages. Non-PST destinations use ZIP to preserve their folder structure.
 - **Limit file size:** enter a positive number and select MB (1,000,000 bytes) or GB (1,000,000,000 bytes). Output parts are independent ZIP or PST files, not fragments of one file. Each finished file is measured; a message that cannot fit with its archive overhead causes the entire conversion to fail.
 - **Uncompressed folder:** retains the previous non-PST folder export option.
