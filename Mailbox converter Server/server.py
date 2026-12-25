@@ -3,7 +3,7 @@ import http.server, json, os, pathlib, shutil, subprocess, tempfile, threading, 
 from urllib.parse import urlparse
 
 BASE = pathlib.Path(__file__).resolve().parent
-TEMP = pathlib.Path(tempfile.mkdtemp(prefix='pst-to-eml-'))
+TEMP = pathlib.Path(tempfile.mkdtemp(prefix='mailbox-converter-'))
 JOBS = {}
 LOCK = threading.Lock()
 READPST = shutil.which('readpst') or ('/opt/homebrew/bin/readpst' if pathlib.Path('/opt/homebrew/bin/readpst').exists() else None)
@@ -75,7 +75,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == '__main__':
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     url = 'http://127.0.0.1:%d/' % server.server_port
-    print('PST to EML is running at', url, flush=True)
+    print('Mailbox Converter is running at', url, flush=True)
     threading.Timer(.5, lambda: webbrowser.open(url)).start()
     try: server.serve_forever()
     except KeyboardInterrupt: pass

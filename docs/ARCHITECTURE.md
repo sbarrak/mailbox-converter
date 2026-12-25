@@ -1,8 +1,8 @@
 # Baseline review
 
-The command launcher runs server.py. A threaded loopback HTTP server serves index.html, streams uploads to temporary input.pst files and starts a worker per job. The page polls in-memory job status. The worker runs readpst with email-only selection, counts EML files recursively and reports a local folder. The download handler expects a ZIP that this worker never creates.
+The command launcher in the Mailbox converter Server folder runs server.py. A threaded loopback HTTP server serves index.html, streams uploads to temporary input.pst files and starts a worker per job. The page polls in-memory job status. The worker runs readpst with email-only selection, counts EML files recursively and reports a local folder. The download handler expects a ZIP that this worker never creates.
 
-ZipToPST is a separate copy of the bundled helper. Python inventories ZIP entries and parses MIME. Node receives JSON lines and writes a new PST and count summary. The browser does not call this helper. The native executable, bundled libraries and app resources are excluded. Native launcher source and build instructions were absent from the workspace. Changes to this tree do not update an installed app.
+ZipToPST is a separate copy of the bundled helper. Python inventories ZIP entries and parses MIME. Node receives JSON lines and writes a new PST and count summary. The browser does not call this helper. The native executable, bundled libraries and app resources are excluded. Native launcher source and build instructions were absent from the workspace. Changes to the conversion sources do not update an installed app. The local bundle has been rebranded using scripts/rename-native-app.sh. Its original compiled executable and bundle identifier remain compatible with existing preferences. The app package is not distributed in this repository.
 
 ## Priorities before release
 
