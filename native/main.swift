@@ -65,6 +65,13 @@ final class Converter: ObservableObject {
     @Published var packaging = "single"
     @Published var maximum = "1"
     @Published var unit = "GB"
+    @Published private(set) var destination: URL = {
+        if let saved = UserDefaults.standard.string(forKey: "conversionDestination"), !saved.isEmpty {
+            return URL(fileURLWithPath: saved, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+    }()
     @Published private(set) var sources: [URL] = []
     @Published var busy = false
 
@@ -110,9 +117,14 @@ final class Converter: ObservableObject {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Downloads/export eml", isDirectory: true)
+        panel.directoryURL = destination
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    func changeDestination() {
+        guard !busy, let selected = chooseDestination() else { return }
+        destination = selected
+        UserDefaults.standard.set(selected.path, forKey: "conversionDestination")
     }
 
     func select(_ urls: [URL]) {
@@ -143,7 +155,13 @@ final class Converter: ObservableObject {
     }
 
     func convert() {
-        guard !busy, pending == nil, ready, let root = chooseDestination() else { return }
+        guard !busy, pending == nil, ready else { return }
+        let root = destination
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            fail("The destination folder is unavailable. Choose another folder.")
+            return
+        }
         let inputs = sources
         let actual = from
         let target = to
@@ -377,6 +395,17 @@ struct ConversionView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
             .onDrop(of: [.fileURL], isTargeted: $model.hovering, perform: model.drop)
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Destination folder").font(.headline)
+                    Text(model.destination.path).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                }
+                Spacer(minLength: 8)
+                Button("Change…") { model.changeDestination() }
+                    .disabled(model.busy || model.pending != nil)
+            }
 
             Label(model.message, systemImage: model.isError ? "exclamationmark.circle" : "info.circle")
                 .foregroundColor(model.isError ? .red : .secondary)
