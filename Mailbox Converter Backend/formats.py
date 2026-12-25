@@ -29,7 +29,10 @@ def safe_parts(name):
     if name.startswith('/') or '\\' in name:
         raise ValueError('The archive contains an invalid member path.')
     parts = name.removeprefix('./').rstrip('/').split('/')
-    if any(p in ('', '.', '..') for p in parts):
+    if any(p in ('', '.', '..') or re.search(r'[<>:"|?*\x00-\x1f]', p)
+           or p.endswith((' ', '.'))
+           or re.fullmatch(r'(?i)(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])', p.split('.')[0])
+           for p in parts):
         raise ValueError('The archive contains an invalid member path.')
     return tuple(parts)
 
@@ -210,7 +213,7 @@ def outlook_cache(source, stats):
         from open_ost2pst.reader import pff_reader as reader
         pypff = reader._load_pypff()
     except (ImportError, RuntimeError) as error:
-        raise ValueError('OST conversion needs the bundled Apple Silicon libpff reader and Homebrew Python 3.15.') from error
+        raise ValueError('OST conversion needs a compatible local libpff Python reader.') from error
     from open_ost2pst.model import Folder, Mailbox
 
     store = pypff.file()

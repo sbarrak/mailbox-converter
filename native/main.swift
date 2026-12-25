@@ -16,12 +16,12 @@ enum MailFormat: String, CaseIterable, Identifiable {
     }
     var targetLabel: String {
         switch self {
-        case .zip: "EML (folder)"
+        case .zip: "EML"
         case .olm, .ost: "\(name) (import only)"
-        case .mbox: "MBOX (folder)"
-        case .msg: "MSG (folder)"
-        case .maildir: "Maildir (folder)"
-        case .pst: "PST (one file)"
+        case .mbox: "MBOX"
+        case .msg: "MSG"
+        case .maildir: "Maildir"
+        case .pst: "PST"
         }
     }
     var writable: Bool { self != .olm && self != .ost }
@@ -38,9 +38,9 @@ enum MailFormat: String, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .zip: "Drop one ZIP containing .eml messages"
-        case .maildir: "Drop a Maildir folder"
-        default: "Drop one .\(rawValue) archive"
+        case .zip: "Drop ZIP archives containing .eml messages"
+        case .maildir: "Drop Maildir folders"
+        default: "Drop .\(rawValue) archives"
         }
     }
 }
@@ -48,7 +48,24 @@ enum MailFormat: String, CaseIterable, Identifiable {
 final class Converter: ObservableObject {
     @Published private(set) var from: MailFormat = .pst
     @Published var to: MailFormat = .zip
+    @Published var packaging = "single"
+    @Published var maximum = "1"
+    @Published var unit = "GB"
+    @Published private(set) var sources: [URL] = []
     @Published var busy = false
+
+    var limit: Int64? {
+        let canonical = maximum.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard canonical.range(of: #"^[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil,
+              let value = Decimal(string: canonical, locale: Locale(identifier: "en_US_POSIX")), value > 0 else { return nil }
+        let bytes = value * Decimal(unit == "GB" ? 1_000_000_000 : 1_000_000)
+        guard bytes >= 1, bytes <= Decimal(Int64.max) else { return nil }
+        return NSDecimalNumber(decimal: bytes).int64Value
+    }
+
+    var ready: Bool { !sources.isEmpty && (packaging != "split" || limit != nil) }
+    var selectedPackaging: String { to == .pst && packaging == "folder" ? "single" : packaging }
+
     @Published var hovering = false
     @Published var message = "Choose or drop an archive to begin."
     @Published var isError = false
@@ -58,7 +75,9 @@ final class Converter: ObservableObject {
     func setSource(_ format: MailFormat) {
         guard !busy, pending == nil, from != format else { return }
         from = format
+        sources = []
         if to == format || !to.writable { to = format == .pst ? .zip : .pst }
+        if to == .pst && packaging == "folder" { packaging = "single" }
     }
 
     func choose() {
@@ -67,8 +86,8 @@ final class Converter: ObservableObject {
         panel.canChooseDirectories = from == .maildir || from == .mbox
         panel.treatsFilePackagesAsDirectories = from == .mbox
         if from != .maildir { panel.allowedContentTypes = [from.contentType] }
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { convert(url) }
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { select(panel.urls) }
     }
 
     private func chooseDestination() -> URL? {
@@ -83,25 +102,50 @@ final class Converter: ObservableObject {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    func convert(_ source: URL) {
-        guard !busy, pending == nil else { return }
-        guard let actual = MailFormat.identify(source, folderFormat: from == .mbox ? .mbox : .maildir) else {
-            fail("Choose a mail archive in one of the listed formats.")
+    func select(_ urls: [URL]) {
+        guard !busy, pending == nil, !urls.isEmpty else { return }
+        guard let actual = MailFormat.identify(urls[0], folderFormat: from == .mbox ? .mbox : .maildir),
+              urls.allSatisfy({ MailFormat.identify($0, folderFormat: actual == .mbox ? .mbox : .maildir) == actual }) else {
+            fail("Select archives of a single supported format.")
             return
         }
         setSource(actual)
+        sources = Array(Set(urls)).sorted { $0.path < $1.path }
+        isError = false
+        output = nil
+        message = "\(sources.count) archive(s) selected."
+    }
+
+    func clear() {
+        sources = []
+        message = "Choose or drop archives to begin."
+        isError = false
+        output = nil
+    }
+
+    func convert() {
+        guard !busy, pending == nil, ready, let root = chooseDestination() else { return }
+        let inputs = sources
+        let actual = from
         let target = to
-        guard target != actual, target.writable, let root = chooseDestination() else { return }
+        let mode = selectedPackaging
+        let bytes = mode == "split" ? (limit ?? 0) : 0
         let destinationAccess = root.startAccessingSecurityScopedResource()
+        guard destinationAllowed(root) else {
+            if destinationAccess { root.stopAccessingSecurityScopedResource() }
+            fail("Choose a destination outside the source archives.")
+            return
+        }
         busy = true
         isError = false
         output = nil
-        message = "Reading \(source.lastPathComponent)…"
+        message = "Preparing \(inputs.count) archive(s)…"
         DispatchQueue.global(qos: .userInitiated).async {
             defer { if destinationAccess { root.stopAccessingSecurityScopedResource() } }
             do {
-                let export = try ArchiveExport.prepare(source: source, from: actual, to: target) {
-                    DispatchQueue.main.async { self.message = "Converting to \(target.name)…" }
+                let export = try ArchiveExport.prepareBatch(sources: inputs, from: actual, to: target,
+                    packaging: mode, limit: bytes) {
+                    DispatchQueue.main.async { self.message = "Converting and verifying output…" }
                 }
                 self.save(export, to: root)
             } catch {
@@ -110,9 +154,22 @@ final class Converter: ObservableObject {
         }
     }
 
+    private func destinationAllowed(_ root: URL) -> Bool {
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        return !sources.contains {
+            let input = $0.resolvingSymlinksInPath().standardizedFileURL.path
+            return rootPath == input || rootPath.hasPrefix(input + "/")
+        }
+    }
+
     func retrySave() {
         guard !busy, let archive = pending, let root = chooseDestination() else { return }
         let access = root.startAccessingSecurityScopedResource()
+        guard destinationAllowed(root) else {
+            if access { root.stopAccessingSecurityScopedResource() }
+            fail("Choose a destination outside the source archives.")
+            return
+        }
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
             defer { if access { root.stopAccessingSecurityScopedResource() } }
@@ -155,15 +212,20 @@ final class Converter: ObservableObject {
 
     func drop(_ providers: [NSItemProvider]) -> Bool {
         guard !busy, pending == nil, !providers.isEmpty else { return false }
-        guard providers.count == 1, let provider = providers.first else {
-            fail("Drop one archive at a time.")
-            return true
-        }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            DispatchQueue.main.async {
-                if let url { self.convert(url) }
-                else { self.fail("Could not open the dropped archive.") }
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                DispatchQueue.main.async {
+                    if let url { urls.append(url) }
+                    group.leave()
+                }
             }
+        }
+        group.notify(queue: .main) {
+            if urls.count == providers.count { self.select(urls) }
+            else { self.fail("Could not open all dropped archives.") }
         }
         return true
     }
@@ -179,7 +241,7 @@ struct ConversionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Convert a mail archive").font(.system(size: 27, weight: .bold))
+                Text("Convert mail archives").font(.system(size: 27, weight: .bold))
                 Text("Choose the source and destination formats. Files stay on this Mac.")
                     .foregroundStyle(.secondary)
             }
@@ -195,6 +257,7 @@ struct ConversionView: View {
                         ForEach(MailFormat.allCases) { format in
                             Button {
                                 model.to = format
+                                if format == .pst && model.packaging == "folder" { model.packaging = "single" }
                             } label: {
                                 if model.to == format {
                                     Label(format.targetLabel, systemImage: "checkmark")
@@ -213,21 +276,81 @@ struct ConversionView: View {
             }
             .pickerStyle(.menu)
             .disabled(model.busy || model.pending != nil)
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Output").font(.headline)
+                Picker("Output", selection: $model.packaging) {
+                    Text(model.to == .pst ? "Single PST" : "Single ZIP").tag("single")
+                    Text("Limit file size").tag("split")
+                    if model.to != .pst { Text("Uncompressed folder").tag("folder") }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                if model.packaging == "split" {
+                    HStack {
+                        TextField("Maximum size", text: $model.maximum)
+                            .frame(width: 100)
+                            .accessibilityLabel("Maximum size")
+                        Picker("Unit", selection: $model.unit) {
+                            Text("MB").tag("MB")
+                            Text("GB").tag("GB")
+                        }.pickerStyle(.radioGroup).horizontalRadioGroupLayout().labelsHidden()
+                        Text(model.limit == nil ? "Enter a positive size." : "Maximum per output file")
+                            .foregroundStyle(model.limit == nil ? .red : .secondary)
+                    }
+                }
+            }
+            .disabled(model.busy || model.pending != nil)
+            VStack(spacing: 14) {
                 Image(systemName: model.busy ? "gearshape.2" : "tray.and.arrow.down")
-                    .font(.system(size: 36)).foregroundStyle(Color.accentColor)
-                Text(model.busy ? "Working on your archive…" : model.from.hint).font(.headline)
+                    .font(.system(size: 36))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                Text(model.busy ? "Working on your archives…" : model.sources.isEmpty ? model.from.hint : "\(model.sources.count) selected")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
                 if model.busy {
                     ProgressView().controlSize(.small)
                 } else if model.pending != nil {
-                    Button("Choose Another Folder…") { model.retrySave() }.controlSize(.large)
+                    Button("Choose Another Folder…") { model.retrySave() }
+                        .controlSize(.large)
                 } else {
-                    Button(model.from == .maildir ? "Choose Folder…" : "Choose File…") {
-                        model.choose()
-                    }.controlSize(.large)
+                    if !model.sources.isEmpty {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(model.sources, id: \.self) { source in
+                                    HStack(spacing: 9) {
+                                        Image(systemName: "doc")
+                                            .foregroundStyle(.secondary)
+                                            .accessibilityHidden(true)
+                                        Text(source.lastPathComponent)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .frame(height: 22)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: 350)
+                        .frame(height: CGFloat(min(model.sources.count, 3)) * 28 - 6)
+                        .padding(.horizontal, 12)
+                    }
+                    HStack(spacing: 8) {
+                        Button(model.from == .maildir ? "Choose Folders…" : "Choose Files…") { model.choose() }
+                        if !model.sources.isEmpty {
+                            Button("Clear") { model.clear() }
+                            Button("Convert…") { model.convert() }
+                                .keyboardShortcut(.defaultAction)
+                                .disabled(!model.ready)
+                        }
+                    }
+                    .controlSize(.large)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 215)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 22)
+            .frame(maxWidth: .infinity, minHeight: 180)
             .background(model.hovering ? Color.accentColor.opacity(0.13) : Color.accentColor.opacity(0.06))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.42),
                       style: StrokeStyle(lineWidth: 1.4, dash: [6])))
@@ -260,9 +383,9 @@ struct ConversionView: View {
                     .tabItem { Label("Mailbox Preview", systemImage: "envelope.open") }
             }
             .padding(12)
-            .frame(minWidth: 790, minHeight: 535)
+            .frame(minWidth: 660, minHeight: 650)
         }
-        .defaultSize(width: 1060, height: 660)
+        .defaultSize(width: 1060, height: 760)
         .windowResizability(.contentMinSize)
     }
 }

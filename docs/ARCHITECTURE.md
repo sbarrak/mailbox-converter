@@ -13,3 +13,11 @@ The native SwiftUI app source is in native/. The conversion controller dispatche
 3. Reconcile expected and exported inventories. The ZIP summary checks writer counts, while the PST exporter only checks for nonempty output. Validate folder names, recipients, Unicode, inline and nested attachments, headers and dates using independent readers.
 4. Distinguish received time from sent time. The writer copies sent time to both fields and substitutes the Unix epoch for missing dates. Decoding can replace invalid characters. Document fidelity per format.
 5. Review error redaction and local request validation. Resolve the unused ZIP download path and test browser retry and progress states.
+
+## Batch conversion
+
+The native Conversion tab creates a job manifest for the shared batch backend. The backend validates all source types, snapshots each source without following symlinks/junctions, normalizes messages via existing format readers and spools each message to a private temporary directory. When multiple archives are selected, unique source-name prefixes preserve their separate hierarchies. Empty or failed inputs fail the complete batch.
+
+The existing writer handles actual destination formats. For non-PST archive output, ZIPs contain the destination folder tree. Size-limited parts use raw-byte grouping and then verify the actual finished archive length, recursively retrying at message boundaries when necessary. Folder metadata is included in each independent part; overhead can make a very small limit infeasible. ZIP integrity and the PST header/file size are checked, but a PST header is not a complete independent interoperability check. Existing format fidelity limitations apply. Temporary job data is cleaned after failure, and the UI publishes only fully converted jobs. A failed save can be retried without reconversion. The legacy browser exporter is unchanged.
+
+Windows has a separate Tk frontend and native MinGW launcher using this same backend; the launcher requires installed Python and external format adapters as documented. Windows runtime has not been verified.
