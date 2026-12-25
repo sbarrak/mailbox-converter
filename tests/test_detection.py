@@ -28,6 +28,31 @@ class Detection(unittest.TestCase):
                 archive.writestr(name, raw)
         return self.zip
 
+    def test_apple_mail_zips_for_preview_and_conversion(self):
+        import preview
+        from zipfile import ZIP_DEFLATED
+        for layout, prefix in enumerate(('Export/Inbox.mbox/', 'Inbox.mbox/', '')):
+            with self.subTest(layout=layout):
+                with ZipFile(self.zip, 'w', ZIP_DEFLATED) as archive:
+                    if prefix:
+                        archive.writestr(prefix, b'')
+                        archive.writestr(prefix + 'table_of_contents', b'index')
+                    archive.writestr('__MACOSX/' + prefix + '._mbox', b'metadata')
+                    archive.writestr(prefix + 'mbox', BOX * 2)
+                self.assertEqual(detect(self.zip), 'mbox')
+                for packaging in ('folder', 'single'):
+                    dest = self.out / f'{layout}-{packaging}'
+                    dest.mkdir()
+                    result = convert_batch([self.zip], 'mbox', 'eml', dest, packaging=packaging)
+                    self.assertEqual(result['messages'], 2)
+                    if packaging == 'folder':
+                        entries = preview.index(dest)['entries']
+                        self.assertEqual(len(entries), 2)
+                        self.assertEqual(preview.detail(dest, entries[0]['id'])['body'], 'Body')
+                    else:
+                        with ZipFile(dest / 'Mail.zip') as converted:
+                            self.assertEqual(len(preview.index(converted)['entries']), 2)
+
     def test_multiple_boxes_and_folder_identity(self):
         self.pack({'Account A/Inbox.mbox': BOX, 'Account B/Inbox.mbox': BOX})
         self.assertEqual(detect(self.zip), 'mbox')

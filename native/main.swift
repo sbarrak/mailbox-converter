@@ -26,17 +26,37 @@ enum MailFormat: String, CaseIterable, Identifiable {
     }
     var writable: Bool { self != .olm && self != .ost }
     var contentType: UTType { self == .zip ? .zip : UTType(filenameExtension: rawValue) ?? .data }
-    static func identify(_ url: URL, folderFormat: MailFormat = .maildir) -> MailFormat? {
-        if let byExtension = MailFormat(rawValue: url.pathExtension.lowercased()), byExtension != .maildir {
-            return byExtension
+    static func detect(_ urls: [URL]) throws -> MailFormat {
+        let access = urls.filter { $0.startAccessingSecurityScopedResource() }
+        defer { access.forEach { $0.stopAccessingSecurityScopedResource() } }
+        let stage = try ArchiveRuntime.staging("Detect")
+        defer { try? FileManager.default.removeItem(at: stage) }
+        let manifest = stage.appendingPathComponent("inputs.json")
+        try JSONEncoder().encode(urls.map { $0.path }).write(to: manifest)
+        guard let script = Bundle.main.url(forResource: "detect", withExtension: "py",
+            subdirectory: "Mailbox Converter Backend") else {
+            throw ExportError("The mailbox detector is missing.")
         }
-        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-            return folderFormat
+        let data = try ArchiveRuntime.run(try ArchiveRuntime.python(),
+            ["-I", "-B", script.path, manifest.path], in: stage)
+        let kind = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let actual = MailFormat(rawValue: kind) else {
+            throw ExportError("Unrecognized mailbox format.")
         }
-        return nil
+        return actual
     }
 
-
+    static func loadDrop(_ provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+            if let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL {
+                DispatchQueue.main.async { completion(url) }
+            } else {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    DispatchQueue.main.async { completion(url?.isFileURL == true ? url : nil) }
+                }
+            }
+        }
+    }
 }
 
 final class Converter: ObservableObject {
@@ -102,22 +122,7 @@ final class Converter: ObservableObject {
         message = "Checking mailbox formats…"
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let access = urls.filter { $0.startAccessingSecurityScopedResource() }
-                defer { access.forEach { $0.stopAccessingSecurityScopedResource() } }
-                let stage = try ArchiveRuntime.staging("Detect")
-                defer { try? FileManager.default.removeItem(at: stage) }
-                let manifest = stage.appendingPathComponent("inputs.json")
-                try JSONEncoder().encode(urls.map { $0.path }).write(to: manifest)
-                guard let script = Bundle.main.url(forResource: "detect", withExtension: "py",
-                    subdirectory: "Mailbox Converter Backend") else {
-                    throw ExportError("The mailbox detector is missing.")
-                }
-                let data = try ArchiveRuntime.run(try ArchiveRuntime.python(),
-                    ["-I", "-B", script.path, manifest.path], in: stage)
-                let kind = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let actual = MailFormat(rawValue: kind) else {
-                    throw ExportError("Unrecognized mailbox format.")
-                }
+                let actual = try MailFormat.detect(urls)
                 DispatchQueue.main.async {
                     self.busy = false
                     self.setSource(actual)
@@ -226,18 +231,19 @@ final class Converter: ObservableObject {
 
     func drop(_ providers: [NSItemProvider]) -> Bool {
         guard !busy, pending == nil, !providers.isEmpty else { return false }
+        busy = true
+        message = "Reading dropped files…"
         let group = DispatchGroup()
         var urls: [URL] = []
         for provider in providers {
             group.enter()
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                DispatchQueue.main.async {
-                    if let url { urls.append(url) }
-                    group.leave()
-                }
+            MailFormat.loadDrop(provider) { url in
+                if let url { urls.append(url) }
+                group.leave()
             }
         }
         group.notify(queue: .main) {
+            self.busy = false
             if urls.count == providers.count { self.select(urls) }
             else { self.fail("Could not open all dropped archives.") }
         }
@@ -369,6 +375,7 @@ struct ConversionView: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.42),
                       style: StrokeStyle(lineWidth: 1.4, dash: [6])))
             .clipShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
             .onDrop(of: [.fileURL], isTargeted: $model.hovering, perform: model.drop)
 
             Label(model.message, systemImage: model.isError ? "exclamationmark.circle" : "info.circle")

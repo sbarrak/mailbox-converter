@@ -64,7 +64,8 @@ final class PreviewArchive {
             directory = staging
             contents = snapshot
         } else {
-            let exported = try ArchiveExport.prepare(source: location, from: format, to: .zip) {}
+            let exported = try ArchiveExport.prepareBatch(sources: [location], from: format,
+                to: .zip, packaging: "folder", limit: 0) {}
             if let problem = exported.problem {
                 try? files.removeItem(at: exported.temporaryFolder)
                 throw ExportError(problem)
@@ -110,7 +111,7 @@ final class MailboxModel: ObservableObject {
     private var listRequest = UUID()
     private var detailRequest = UUID()
     private let pageSize = 80
-    static let archiveHelp = "Open one archive at a time. Use a ZIP for EML messages, including nested folders. Open PST, OLM, OST, MBOX, and MSG files directly, or choose a Maildir folder."
+    static let archiveHelp = "Open one archive at a time. ZIPs can contain EML messages or mailboxes of one supported type."
     static let archiveTypes: [UTType] = MailFormat.allCases.map { $0 == .maildir ? .folder : $0.contentType }
 
     var pageCount: Int { (entries.count + pageSize - 1) / pageSize }
@@ -128,25 +129,23 @@ final class MailboxModel: ObservableObject {
             error = "Drop one archive at a time."
             return true
         }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            DispatchQueue.main.async {
-                if let url { self.open(url) }
-                else { self.error = "Could not open the dropped archive." }
-            }
+        MailFormat.loadDrop(provider) { url in
+            if let url { self.open(url) }
+            else { self.error = "Could not open the dropped archive." }
         }
         return true
     }
 
     private func open(_ location: URL) {
         guard !loadingArchive else { return }
-        guard let format = MailFormat.identify(location) else {
-            error = "Choose a ZIP of EML messages or another supported mail archive."
-            return
-        }
         error = nil
         loadingArchive = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
+                let format = try MailFormat.detect([location])
+                guard format != .zip || location.pathExtension.lowercased() == "zip" else {
+                    throw ExportError("For EML preview, select a ZIP containing the messages.")
+                }
                 let candidate = try PreviewArchive(location: location, format: format)
                 let index: PreviewIndex = try candidate.request("index")
                 let grouped = Dictionary(grouping: index.entries, by: \.folder)
@@ -304,7 +303,7 @@ struct MailboxView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "tray.and.arrow.down").font(.system(size: 38)).foregroundStyle(Color.accentColor)
                     Text(model.loadingArchive ? "Opening archive…" : "Drop an archive to browse your mail").font(.title2.bold())
-                    Text("Open a PST, OLM, or other mail archive. Package EML files in one ZIP.")
+                    Text("Open a mailbox, Maildir folder or ZIP containing a single mail format.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(24)

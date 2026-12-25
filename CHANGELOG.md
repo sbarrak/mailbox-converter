@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- Mailbox Preview reported no EML messages for zipped Apple Mail exports because it selected the reader by extension. Share conversion detection, decode mailbox ZIPs before indexing, and accept Finder file URL data in both drop areas (#13).
+
 - Repaired the launcher, documentation and tests referencing the previous server folder name after it was renamed locally (#5).
 
 ### Changed
