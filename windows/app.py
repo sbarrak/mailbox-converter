@@ -16,6 +16,7 @@ if not BACKEND.is_dir():
     BACKEND = ROOT.parent / 'Mailbox Converter Backend'
 sys.path[:0] = [str(BACKEND), str(BACKEND.parent / 'native/vendor-source')]
 from batch import convert_batch
+from detect import detect_all
 
 
 class App:
@@ -56,7 +57,8 @@ class App:
                 self.source_box = box
             else:
                 self.target_box = box
-        ttk.Label(panel, text='ZIP input = packaged EML messages').pack(anchor='w')
+        self.hint = ttk.Label(panel, text='Choose files to detect the mailbox format.')
+        self.hint.pack(anchor='w')
         output = ttk.LabelFrame(panel, text='Output', padding=12)
         output.pack(fill='x', pady=(12, 12))
         self.radio = []
@@ -95,6 +97,11 @@ class App:
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.bind('<Return>', lambda _: self.run() if not self.busy and self.valid() else None)
         self.refresh()
+
+        if sys.platform == 'win32':
+            from drop import enable
+            if enable(root, self.select):
+                self.hint.configure(text='Drop mail files, folders or ZIPs here to detect their format.')
 
     def limit(self):
         try:
@@ -140,7 +147,22 @@ class App:
             folder = filedialog.askdirectory()
             names = [folder] if folder else []
         else:
-            names = filedialog.askopenfilenames(filetypes=[('Selected format', '*.' + self.mode.get())])
+            names = filedialog.askopenfilenames(filetypes=[('Mail archives', '*.zip *.eml *.pst *.ost *.mbox *.msg *.olm'), ('All files', '*.*')])
+        self.select(names)
+
+    def select(self, names):
+        if self.busy or self.pending or not names:
+            return
+        try:
+            kind = detect_all([*self.sources, *names])
+        except Exception as error:
+            self.status.set(str(error))
+            return
+        self.mode.set(kind)
+        if self.target.get() == {'zip': 'eml'}.get(kind, kind):
+            self.target.set('eml' if kind == 'pst' else 'pst')
+        self.status.set('Detected ' + ('EML' if kind == 'zip' else kind.upper()))
+        self.output = None
         for name in names:
             if name not in self.sources:
                 self.sources.append(name)

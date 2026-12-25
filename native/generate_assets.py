@@ -46,6 +46,7 @@ enum EmbeddedZipBackend {
     with ZipFile(binary, 'w', compression=ZIP_DEFLATED, compresslevel=9) as package:
         package.write(BACKEND / 'formats.py', 'formats.py')
         package.write(BACKEND / 'batch.py', 'batch.py')
+        package.write(BACKEND / 'detect.py', 'detect.py')
         for member in sorted(VENDOR.rglob('*')):
             relative = member.relative_to(VENDOR)
             if member.is_file() and '__pycache__' not in relative.parts and member.suffix != '.pyc':

@@ -31,3 +31,8 @@
 
 - OLM member validation previously accepted drive-qualified or Windows device paths because it checked only slash traversal. Reject unsafe Windows member components before extraction (#9).
 - Selected-file controls hugged the drop-zone border because the stack had no inner padding and the list expanded to its maximum height. Centered the compact filename block and reserved consistent interior spacing for the icon, list and actions (#9).
+- Conversion identified every ZIP as EML from its extension, which could omit other mailbox types. Inspect ZIP inventories on selection and conversion, keep mailbox paths distinct, and reject mixed recognized formats (#11).
+
+### Added
+
+- Detect dropped mail files and folders in desktop Conversion, including loose EML files, same-format mailbox ZIPs and Windows Explorer drops (#11).

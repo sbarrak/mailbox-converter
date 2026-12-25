@@ -8,10 +8,11 @@ import stat
 import subprocess
 import sys
 import tempfile
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_DEFLATED, is_zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from formats import export_mail, messages_for, normalized, folder_name
+from formats import export_mail, messages_for, normalized, folder_name, raw_file, MAX_EML
+from detect import detect, members
 
 MODES = {'pst', 'zip', 'mbox', 'msg', 'olm', 'ost', 'maildir'}
 TARGETS = {'pst', 'eml', 'mbox', 'msg', 'maildir'}
@@ -32,7 +33,7 @@ def snapshot(source, target):
     if stat.S_ISDIR(state.st_mode):
         target.mkdir()
         for child in source.iterdir():
-            snapshot(child, target / safe_component(child.name))
+            snapshot(child, target / child.name)
     elif stat.S_ISREG(state.st_mode):
         shutil.copyfile(source, target)
     else:
@@ -40,12 +41,47 @@ def snapshot(source, target):
 
 
 def check_source(path, mode):
-    if mode == 'maildir':
-        valid = path.is_dir()
-    else:
-        valid = path.suffix.lower() == '.' + mode and (path.is_file() or mode == 'mbox' and path.is_dir())
-    if not valid:
+    if detect(path) != mode:
         raise ValueError('All selected inputs must have the same source format.')
+
+
+def read_source(path, mode, area, engine, stats):
+    if mode == 'pst':
+        return pst_records(path, area, engine, stats)
+    if mode == 'zip' and not is_zipfile(path):
+        return [((), raw_file(path))]
+    return messages_for(path, mode, area, stats)
+
+
+def container_records(path, mode, area, engine, stats):
+    check_source(path, mode)
+    if path.is_dir() or not is_zipfile(path):
+        yield from read_source(path, mode, area, engine, stats)
+        return
+    with ZipFile(path) as archive:
+        kind, entries = members(archive)
+        if kind in ('zip', 'olm-tree'):
+            yield from read_source(path, mode, area, engine, stats)
+            return
+        for index, (parts, info) in enumerate(entries):
+            if kind == 'maildir':
+                if info.file_size > MAX_EML:
+                    raise ValueError('Maildir message exceeds 128 MiB.')
+                yield parts[:-2], archive.read(info)
+                continue
+            with tempfile.TemporaryDirectory(dir=area) as tmp:
+                folder = Path(tmp)
+                item = folder / ('input.' + kind)
+                with archive.open(info) as src, item.open('xb') as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+                check_source(item, mode)
+                prefix = parts[:-1] if kind == 'msg' else parts
+                found = False
+                for nested, raw in read_source(item, mode, folder, engine, stats):
+                    found |= raw is not None
+                    yield prefix + nested, raw
+                if not found:
+                    raise ValueError(f'Mailbox {index + 1} contains no readable mail.')
 
 
 def pst_records(path, working, engine, stats):
@@ -120,7 +156,7 @@ def convert_batch(sources, mode, target, output, node='', engine='', packaging='
             copy = area / ('input' + source.suffix)
             snapshot(source, copy)
             stats = {'messages': 0, 'skipped': 0, 'undated': 0}
-            records = pst_records(copy, area, engine, stats) if mode == 'pst' else messages_for(copy, mode, area, stats)
+            records = container_records(copy, mode, area, engine, stats)
             for folder, raw in normalized(records, stats):
                 location = ((prefix,) if len(paths) > 1 else ()) + tuple(map(safe_component, folder))
                 if raw is None:
