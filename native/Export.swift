@@ -105,7 +105,7 @@ struct Export {
         while true {
             let basename = number == 1 ? name : "\(name) (\(number))"
             let item = root.appendingPathComponent(basename, isDirectory: pstFile == nil)
-            let destination = pstFile == nil ? item : item.appendingPathExtension("pst")
+            let destination = pstFile.map { item.appendingPathExtension($0.pathExtension) } ?? item
             do {
                 try files.moveItem(at: pstFile ?? messagesFolder, to: destination)
                 try? files.removeItem(at: temporaryFolder)

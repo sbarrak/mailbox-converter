@@ -21,3 +21,13 @@
 ### Changed
 
 - Renamed the shared helper and bundle resource directory to Mailbox Converter Backend. Rebuilt the native app with the unified product name (#7).
+
+### Added
+
+- Same-format batch conversion with separate source folder prefixes, single ZIP/PST output, uncompressed folder output and strict decimal MB/GB size-limited independent archive parts (#9).
+- Experimental Windows x64 native launcher, local Python/Tk conversion UI and cross-build script; Windows runtime validation pending (#9).
+
+### Fixed
+
+- OLM member validation previously accepted drive-qualified or Windows device paths because it checked only slash traversal. Reject unsafe Windows member components before extraction (#9).
+- Selected-file controls hugged the drop-zone border because the stack had no inner padding and the list expanded to its maximum height. Centered the compact filename block and reserved consistent interior spacing for the icon, list and actions (#9).

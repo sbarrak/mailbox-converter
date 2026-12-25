@@ -141,6 +141,49 @@ enum ArchiveExport {
         }
     }
 
+    static func prepareBatch(sources: [URL], from: MailFormat, to: MailFormat,
+                             packaging: String, limit: Int64, onProcessing: () -> Void) throws -> Export {
+        let files = FileManager.default
+        let stage = try ArchiveRuntime.staging("Batch")
+        let accessed = sources.filter { $0.startAccessingSecurityScopedResource() }
+        defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
+        do {
+            let backend = stage.appendingPathComponent("backend")
+            try files.createDirectory(at: backend, withIntermediateDirectories: false)
+            try EmbeddedZipBackend.install(at: backend)
+            let package = stage.appendingPathComponent("formats.zip")
+            try EmbeddedArchiveAssets.writePackage(to: package)
+            _ = try ArchiveRuntime.run(URL(fileURLWithPath: "/usr/bin/unzip"),
+                                       ["-q", package.path, "-d", backend.path], in: stage)
+            let output = stage.appendingPathComponent("result")
+            try files.createDirectory(at: output, withIntermediateDirectories: false)
+            let summaryURL = stage.appendingPathComponent("summary.json")
+            let manifest = stage.appendingPathComponent("job.json")
+            let node = to == .pst ? try ZipExport.make().node.path : ""
+            let config: [String: Any] = [
+                "sources": sources.map { $0.path }, "mode": from.rawValue,
+                "target": to == .zip ? "eml" : to.rawValue,
+                "output": output.path, "node": node,
+                "engine": Export.findEngine()?.path ?? "", "packaging": packaging,
+                "limit": limit, "summary": summaryURL.path
+            ]
+            try JSONSerialization.data(withJSONObject: config).write(to: manifest)
+            onProcessing()
+            _ = try ArchiveRuntime.run(try ArchiveRuntime.python(),
+                ["-I", "-B", backend.appendingPathComponent("batch.py").path, manifest.path], in: stage)
+            let summary = try JSONDecoder().decode(Summary.self, from: Data(contentsOf: summaryURL))
+            let artifact = summary.file.map { output.appendingPathComponent($0) }
+            let name = sources.count == 1 ? sources[0].deletingPathExtension().lastPathComponent : "Converted Mail"
+            return Export(temporaryFolder: stage, messagesFolder: output,
+                          name: artifact == nil ? name + " " + to.name : name,
+                          count: summary.messages, skippedItems: summary.skipped, problem: nil,
+                          pstFile: artifact, undated: summary.undated)
+        } catch {
+            try? files.removeItem(at: stage)
+            throw error
+        }
+    }
+
     private struct Summary: Decodable {
         let messages: Int
         let skipped: Int

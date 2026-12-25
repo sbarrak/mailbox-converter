@@ -8,13 +8,13 @@ The native app converts between different supported input and output formats usi
 
 | Format | Import | Export |
 |---|---|---|
-| Outlook PST (.pst) | Yes | Single PST file |
-| EML (.eml) | ZIP containing EML files, including nested folders | Folder of EML files |
-| MBOX (.mbox) | Yes | Folder with MBOX files |
-| Outlook MSG (.msg) | Yes | Folder of MSG files |
+| Outlook PST (.pst) | Yes | Single PST or size-limited PST parts |
+| EML (.eml) | ZIP containing EML files, including nested folders | ZIP(s) or folder of EML files |
+| MBOX (.mbox) | Yes | ZIP(s) or folder with MBOX files |
+| Outlook MSG (.msg) | Yes | ZIP(s) or folder of MSG files |
 | Outlook for Mac OLM (.olm) | Yes | — |
 | Outlook OST (.ost) | Yes | — |
-| Maildir | Folder | Maildir folder |
+| Maildir | Folder | ZIP(s) or Maildir folder |
 
 The app exports email messages and attempts to preserve folder structure, headers, dates, message bodies and attachments where the formats support them. Conversion fidelity depends on the source archive, runtime dependencies and format limitations. Full interoperability with every mail client and archive variant is unverified. Keep originals and validate results before deleting or migrating any mail.
 
@@ -39,3 +39,15 @@ Look for Mail.pst and summary.json in that directory. Move verified results to p
 ## Native macOS app
 
 The recovered Swift source is in `native/`. Shared Python and JavaScript conversion sources are in `Mailbox Converter Backend/`. See [native build instructions](docs/NATIVE_BUILD.md) for installing local dependencies, compiling a fresh app from source and checking the signature. The original bundle identifier is retained to preserve preferences. No binary distribution is published here.
+
+## Batch conversion and output sizes
+
+In the native Conversion tab, select or drop multiple archives of the same format, choose the target, and select **Convert**. Each source receives a distinct top-level folder when combining archives (duplicate names are numbered). Original files are read-only.
+
+- **Single ZIP/PST:** one archive containing all converted messages. Non-PST destinations use ZIP to preserve their folder structure.
+- **Limit file size:** enter a positive number and select MB (1,000,000 bytes) or GB (1,000,000,000 bytes). Output parts are independent ZIP or PST files, not fragments of one file. Each finished file is measured; a message that cannot fit with its archive overhead causes the entire conversion to fail.
+- **Uncompressed folder:** retains the previous non-PST folder export option.
+
+Size-limited outputs may be smaller than the selected maximum; the grouping prioritizes safe limits over optimal compression. The original 128 MiB per-message bound remains. Allow disk space for temporary copies, intermediate EML records, and final output. A failed conversion is not published as success.
+
+An experimental Windows x64 launcher and separate Python/Tk interface can be built locally; see [Windows build instructions](docs/WINDOWS_BUILD.md). Windows support is not yet a standalone installation or a validated release.
