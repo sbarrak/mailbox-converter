@@ -2,7 +2,9 @@
 
 The command launcher in the Mailbox converter Server folder runs server.py. A threaded loopback HTTP server serves index.html, streams uploads to temporary input.pst files and starts a worker per job. The page polls in-memory job status. The worker runs readpst with email-only selection, counts EML files recursively and reports a local folder. The download handler expects a ZIP that this worker never creates.
 
-ZipToPST is a separate copy of the bundled helper. Python inventories ZIP entries and parses MIME. Node receives JSON lines and writes a new PST and count summary. The browser does not call this helper. The native executable, bundled libraries and app resources are excluded. Native launcher source and build instructions were absent from the workspace. Changes to the conversion sources do not update an installed app. The local bundle has been rebranded using scripts/rename-native-app.sh. Its original compiled executable and bundle identifier remain compatible with existing preferences. The app package is not distributed in this repository.
+Mailbox Converter Backend contains the shared conversion and preview sources. Python inventories ZIP entries and parses MIME. Node receives JSON lines and writes a new PST and count summary. The browser does not call this helper.
+
+The native SwiftUI app source is in native/. The conversion controller dispatches to ArchiveExport or ZipExport. Export uses readpst; ArchiveExport generates isolated temporary copies and calls the Python format adapters. MailboxView uses the Python preview adapter to index and read selected messages. Source inputs stay separate from temporary working copies. The build generates Swift payloads directly from the backend and local runtime dependencies. The build script reuses the existing app icon, readpst helper and libraries, compiles the Swift sources, replaces the backend resource folder and signs the result. See [native build instructions](NATIVE_BUILD.md). The compiled app and dependency binaries are excluded from GitHub.
 
 ## Priorities before release
 

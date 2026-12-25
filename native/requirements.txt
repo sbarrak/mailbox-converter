@@ -1,0 +1,2 @@
+aspose-email-foss==26.3
+libpff-python==20261030
