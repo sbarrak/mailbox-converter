@@ -24,3 +24,9 @@ exports/
 fixtures/private/
 
 .local-backup/
+
+# Local native dependency binaries and generated build output
+/native/vendor/
+*.so
+*.dylib
+*.whl

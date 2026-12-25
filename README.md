@@ -1,6 +1,24 @@
 # Mailbox Converter
 
-Local macOS tools for exporting PST messages to EML and building a PST from a ZIP of EML files. This is a source baseline. It does not build the native macOS app.
+Mailbox Converter is a local macOS native app and browser-based exporter. The native app converts and previews supported PST, EML, MBOX, MSG, OLM, OST and Maildir archives. OLM and OST are import-only formats.
+
+## Supported conversions and preview
+
+The native app converts between different supported input and output formats using the conversion selector. Files are processed locally. Mailbox Preview can browse the supported input archives, including folder hierarchy and message content.
+
+| Format | Import | Export |
+|---|---|---|
+| Outlook PST (.pst) | Yes | Single PST file |
+| EML (.eml) | ZIP containing EML files, including nested folders | Folder of EML files |
+| MBOX (.mbox) | Yes | Folder with MBOX files |
+| Outlook MSG (.msg) | Yes | Folder of MSG files |
+| Outlook for Mac OLM (.olm) | Yes | — |
+| Outlook OST (.ost) | Yes | — |
+| Maildir | Folder | Maildir folder |
+
+The app exports email messages and attempts to preserve folder structure, headers, dates, message bodies and attachments where the formats support them. Conversion fidelity depends on the source archive, runtime dependencies and format limitations. Full interoperability with every mail client and archive variant is unverified. Keep originals and validate results before deleting or migrating any mail.
+
+The separate browser-based server exports PST messages to EML only.
 
 ## Export messages as EML
 
@@ -13,11 +31,11 @@ Find results in Downloads/export eml under the input name. Repeated names get a 
 With Python 3 and Node.js installed, use a fresh, empty output directory. For example, from the repository root run
 
 ```sh
-out=$(mktemp -d) && python3 ZipToPST/convert.py input.zip "$out" "$(command -v node)" Example
+out=$(mktemp -d) && python3 "Mailbox Converter Backend/convert.py" input.zip "$out" "$(command -v node)" Example
 ```
 
 Look for Mail.pst and summary.json in that directory. Move verified results to permanent storage before temporary files are cleared. Discard partial results after errors. See [limitations](docs/ARCHITECTURE.md) and [development](CONTRIBUTING.md).
 
-## Existing macOS app
+## Native macOS app
 
-The local app is named Mailbox Converter.app. Its native source is still unavailable. On macOS, `bash scripts/rename-native-app.sh "original.app" "Mailbox Converter.app"` creates a renamed copy of a verified ad-hoc signed bundle, updates its executable filename and display metadata, and re-signs it locally. Supply an original bundle and a new destination. The script does not overwrite the original or rebuild the executable. The existing bundle identifier, embedded Swift type names, helper resource paths and export folder are retained for compatibility.
+The recovered Swift source is in `native/`. Shared Python and JavaScript conversion sources are in `Mailbox Converter Backend/`. See [native build instructions](docs/NATIVE_BUILD.md) for installing local dependencies, compiling a fresh app from source and checking the signature. The original bundle identifier is retained to preserve preferences. No binary distribution is published here.

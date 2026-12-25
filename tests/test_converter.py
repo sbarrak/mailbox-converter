@@ -19,7 +19,8 @@ def load(path):
 
 
 server = load(ROOT / 'Mailbox converter Server/server.py')
-helper = load(ROOT / 'ZipToPST/convert.py')
+helper = load(ROOT / 'Mailbox Converter Backend/convert.py')
+preview = load(ROOT / 'Mailbox Converter Backend/preview.py')
 
 
 def tearDownModule():
@@ -89,6 +90,26 @@ class Conversion(unittest.TestCase):
                     archive.writestr(name, 'synthetic')
                 with self.assertRaises(ValueError):
                     helper.inventory(archive)
+
+    def test_archive_preview_and_export(self):
+        import json
+        archive = self.home / 'input.zip'
+        raw = b'Subject: Synthetic preview\r\nFrom: sender@example.invalid\r\n\r\nExample body'
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('Inbox/example.eml', raw)
+        with zipfile.ZipFile(archive) as z:
+            entry, = preview.index(z)['entries']
+            self.assertEqual(entry['folder'], 'Inbox')
+            row, = preview.headers(z, [entry['id']])
+            self.assertEqual(row['subject'], 'Synthetic preview')
+        output = self.home / 'result'
+        output.mkdir()
+        subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'Mailbox Converter Backend/formats.py'),
+                        'zip', 'eml', str(archive), str(output), '', 'Synthetic'],
+                       check=True, capture_output=True)
+        self.assertEqual(json.loads((self.home / 'summary.json').read_text())['messages'], 1)
+        exported, = output.rglob('*.eml')
+        self.assertIn(b'Example body', exported.read_bytes())
 
     def test_roundtrip(self):
         from email.message import EmailMessage
